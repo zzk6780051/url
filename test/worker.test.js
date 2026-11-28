@@ -107,8 +107,15 @@ class MockDB {
       return { meta: { changes: this.passwords.delete(id) ? 1 : 0 } };
     }
     if (sql.startsWith('INSERT INTO access_logs')) {
-      const [passwordId, note, usedAt] = args;
-      this.logs.push({ id: this.nextLogId++, password_id: passwordId, note, used_at: usedAt });
+      const [passwordId, note, usedAt, success, reason] = args;
+      this.logs.push({
+        id: this.nextLogId++,
+        password_id: passwordId,
+        note,
+        used_at: usedAt,
+        success,
+        reason
+      });
       return { meta: { changes: 1 } };
     }
     if (sql.startsWith('DELETE FROM access_logs WHERE id NOT IN')) {
@@ -166,12 +173,18 @@ class MockDB {
         .map((r) => ({ ...r }));
       return { results };
     }
-    if (sql.startsWith('SELECT id, note, used_at FROM access_logs')) {
+    if (sql.startsWith('SELECT id, note, used_at, success, reason FROM access_logs')) {
       const limit = args[0];
       const results = [...this.logs]
         .sort((a, b) => b.used_at - a.used_at || b.id - a.id)
         .slice(0, limit)
-        .map((l) => ({ id: l.id, note: l.note, used_at: l.used_at }));
+        .map((l) => ({
+          id: l.id,
+          note: l.note,
+          used_at: l.used_at,
+          success: l.success,
+          reason: l.reason
+        }));
       return { results };
     }
     throw new Error('Unexpected SQL (all): ' + sql);
@@ -401,16 +414,24 @@ test('解锁：错误密码失败，访问密码成功跳转并记录，管理�
   const list = await call(env, req('/api/links', { headers: { 'X-Admin-Password': PASSWORD } }));
   assert.equal((await list.json()).links[0].hits, 2);
 
+  // 失败的尝试也要记录，成功记录在后
   const data = await listAccessPasswords(env);
-  assert.equal(data.logs.length, 1);
+  assert.equal(data.logs.length, 2);
   assert.equal(data.logs[0].note, '访客');
+  assert.equal(data.logs[0].success, true);
+  assert.equal(data.logs[1].success, false);
+  assert.equal(data.logs[1].reason, '密码错误');
+  assert.equal(data.logs[1].note, '');
 });
 
-test('解锁：不存在的短码返回 404', async () => {
+test('解锁：不存在的短码返回 404，也记录失败', async () => {
   const env = makeEnv();
   await createAccessPassword(env, { password: 'guest', note: '', maxUses: 0, windows: [] });
   const res = await unlock(env, 'missing', 'guest');
   assert.equal(res.status, 404);
+  assert.equal(env.DB.logs.length, 1);
+  assert.equal(env.DB.logs[0].success, 0);
+  assert.equal(env.DB.logs[0].reason, '短码不存在');
 });
 
 test('次数超限：自动停用该密码，直到管理员重新开启', async () => {
@@ -468,6 +489,7 @@ test('次数限制不受使用日志裁剪影响：上限 15 次', async () => {
   assert.equal(env.DB.logs.length, 10);
 
   assert.equal((await unlock(env, 'go', 'bulk')).status, 403);
+  assert.ok(env.DB.logs.some((l) => l.success === 0 && l.reason === '超出使用次数'));
   const data = await listAccessPasswords(env);
   const item = data.passwords.find((p) => p.password === 'bulk');
   assert.equal(item.enabled, false);
@@ -524,6 +546,7 @@ test('非可用时间段：输入后自动停用该密码', async () => {
   const data = await listAccessPasswords(env);
   const item = data.passwords.find((p) => p.password === 'old');
   assert.equal(item.enabled, false);
+  assert.ok(data.logs.some((l) => l.success === false && l.reason === '不在可用时间段'));
 });
 
 test('时间段：全天窗口可用，非法窗口被拒绝', async () => {
@@ -546,6 +569,27 @@ test('时间段：全天窗口可用，非法窗口被拒绝', async () => {
     windows: [{ type: 'daily', start: '9:00', end: '18:00' }]
   });
   assert.equal(bad.status, 400);
+});
+
+test('失败记录不消耗使用次数', async () => {
+  const env = makeEnv();
+  await createLink(env, 'https://example.com/target', 'go');
+  await createAccessPassword(env, {
+    password: 'quota',
+    note: '限次',
+    maxUses: 1,
+    windows: [],
+    enabled: true
+  });
+
+  assert.equal((await unlock(env, 'go', 'wrong')).status, 403);
+  assert.equal((await unlock(env, 'go', 'quota')).status, 200);
+  const data = await listAccessPasswords(env);
+  const item = data.passwords.find((p) => p.password === 'quota');
+  assert.equal(item.usedCount, 1);
+  assert.equal(item.enabled, true);
+  assert.ok(data.logs.some((l) => l.success === false && l.reason === '密码错误'));
+  assert.ok(data.logs.some((l) => l.success === true));
 });
 
 test('使用记录最多保留 10 条', async () => {

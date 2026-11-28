@@ -198,6 +198,19 @@ async function pruneAccessLogs(env) {
   }
 }
 
+// 成功和失败都记一条记录；密码错误时 passwordId 传 0、note 传空，
+// 不记录访客输入的明文，避免把别的密码泄漏进日志。
+async function recordAccessLog(env, passwordId, note, success, reason) {
+  try {
+    await env.DB.prepare(
+      'INSERT INTO access_logs (password_id, note, used_at, success, reason) VALUES (?, ?, ?, ?, ?)'
+    ).bind(passwordId, note || '', Date.now(), success ? 1 : 0, reason || '').run();
+    await pruneAccessLogs(env);
+  } catch (err) {
+    console.error('record access log failed', err);
+  }
+}
+
 function serializeAccessPassword(row) {
   return {
     id: row.id,
@@ -341,12 +354,17 @@ async function handleListAccessPasswords(request, env) {
   ).all();
 
   const logs = await env.DB.prepare(
-    'SELECT id, note, used_at FROM access_logs ORDER BY used_at DESC, id DESC LIMIT ?'
+    'SELECT id, note, used_at, success, reason FROM access_logs ORDER BY used_at DESC, id DESC LIMIT ?'
   ).bind(ACCESS_LOG_LIMIT).all();
 
   return json({
     passwords: results.map(serializeAccessPassword),
-    logs: logs.results.map((l) => ({ note: l.note, usedAt: l.used_at }))
+    logs: logs.results.map((l) => ({
+      note: l.note,
+      usedAt: l.used_at,
+      success: !!l.success,
+      reason: l.reason || ''
+    }))
   });
 }
 
@@ -482,6 +500,7 @@ async function handleUnlock(request, env, ctx) {
     'SELECT url FROM links WHERE code = ?'
   ).bind(code).first();
   if (!link) {
+    await recordAccessLog(env, 0, '', 0, '短码不存在');
     return json({ error: 'not found' }, 404);
   }
 
@@ -495,7 +514,13 @@ async function handleUnlock(request, env, ctx) {
   const row = await env.DB.prepare(
     'SELECT * FROM access_passwords WHERE password = ?'
   ).bind(password).first();
-  if (!row || !row.enabled) {
+  if (!row) {
+    // 不记录输入明文，避免泄露访客可能误输的其他密码
+    await recordAccessLog(env, 0, '', 0, '密码错误');
+    return json({ error: 'denied' }, 403);
+  }
+  if (!row.enabled) {
+    await recordAccessLog(env, row.id, row.note || '', 0, '密码已停用');
     return json({ error: 'denied' }, 403);
   }
 
@@ -506,6 +531,7 @@ async function handleUnlock(request, env, ctx) {
   // 非可用时间段：直接停用该密码
   if (!period) {
     await disableAccessPassword(env, row.id);
+    await recordAccessLog(env, row.id, row.note || '', 0, '不在可用时间段');
     return json({ error: 'denied' }, 403);
   }
 
@@ -517,6 +543,7 @@ async function handleUnlock(request, env, ctx) {
   }
   if (maxUses > 0 && usedCount >= maxUses) {
     await disableAccessPassword(env, row.id);
+    await recordAccessLog(env, row.id, row.note || '', 0, '超出使用次数');
     return json({ error: 'denied' }, 403);
   }
 
@@ -524,10 +551,7 @@ async function handleUnlock(request, env, ctx) {
     'UPDATE access_passwords SET used_count = ?, period_start = ? WHERE id = ?'
   ).bind(usedCount + 1, period.start, row.id).run();
 
-  await env.DB.prepare(
-    'INSERT INTO access_logs (password_id, note, used_at) VALUES (?, ?, ?)'
-  ).bind(row.id, row.note || '', now).run();
-  await pruneAccessLogs(env);
+  await recordAccessLog(env, row.id, row.note || '', 1, '');
 
   bumpHits(env, ctx, code);
   return json({ url: link.url });
@@ -697,6 +721,8 @@ const HTML = `<!DOCTYPE html>
     .log-title { padding: 12px 16px 6px; font-size: 0.8rem; color: #888; border-top: 1px solid #f0f0f0; }
     .log-item { padding: 6px 16px; font-size: 0.8rem; color: #555; display: flex; justify-content: space-between; gap: 10px; }
     .log-item .log-note { font-weight: 600; color: #333; }
+    .log-ok { color: #0a7d32; font-weight: 600; }
+    .log-fail { color: #c00; font-weight: 600; }
 
     .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: none;
       align-items: center; justify-content: center; z-index: 200; padding: 20px; }
@@ -1161,8 +1187,14 @@ const HTML = `<!DOCTYPE html>
         logsEl.innerHTML = '<div class="empty">暂无记录</div>';
       } else {
         logsEl.innerHTML = apState.logs.map(function (l) {
-          return '<div class="log-item"><span class="log-note">' + escapeHtml(l.note || '（无备注）') +
-            '</span><span>' + escapeHtml(formatMinute(l.usedAt)) + '</span></div>';
+          var status = l.success ? '成功' : '失败';
+          var statusCls = l.success ? 'log-ok' : 'log-fail';
+          var note = l.note || (l.success ? '（无备注）' : '未匹配密码');
+          var reason = (!l.success && l.reason) ? '（' + l.reason + '）' : '';
+          return '<div class="log-item">' +
+            '<span class="log-note"><span class="' + statusCls + '">[' + status + ']</span> ' +
+            escapeHtml(note) + escapeHtml(reason) + '</span>' +
+            '<span>' + escapeHtml(formatMinute(l.usedAt)) + '</span></div>';
         }).join('');
       }
     }

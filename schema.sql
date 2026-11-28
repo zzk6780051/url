@@ -18,12 +18,14 @@ CREATE TABLE IF NOT EXISTS access_passwords (
   created_at INTEGER NOT NULL
 );
 
--- 访问密码使用记录，只保留最近 10 条
+-- 访问密码使用记录，只保留最近 10 条（成功和失败都记录）
 CREATE TABLE IF NOT EXISTS access_logs (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  password_id INTEGER NOT NULL,
+  password_id INTEGER NOT NULL,                  -- 未匹配到任何访问密码时为 0
   note        TEXT NOT NULL DEFAULT '',
-  used_at     INTEGER NOT NULL
+  used_at     INTEGER NOT NULL,
+  success     INTEGER NOT NULL DEFAULT 1,        -- 1 成功 / 0 失败
+  reason      TEXT NOT NULL DEFAULT ''           -- 失败原因，例如「密码错误」「超出使用次数」
 );
 
 CREATE INDEX IF NOT EXISTS idx_access_logs_password ON access_logs (password_id, used_at);

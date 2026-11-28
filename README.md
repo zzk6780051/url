@@ -28,6 +28,13 @@ Cloudflare 控制台 → **Storage & Databases → D1 → Create Database**，�
 > ALTER TABLE access_passwords ADD COLUMN used_count INTEGER NOT NULL DEFAULT 0;
 > ALTER TABLE access_passwords ADD COLUMN period_start INTEGER NOT NULL DEFAULT 0;
 > ```
+>
+> 如果 `access_logs` 是旧版（只有 `id`/`password_id`/`note`/`used_at`），再补执行（两条分开执行，报 `duplicate column name` 说明已加过，跳过即可）：
+>
+> ```sql
+> ALTER TABLE access_logs ADD COLUMN success INTEGER NOT NULL DEFAULT 1;
+> ALTER TABLE access_logs ADD COLUMN reason TEXT NOT NULL DEFAULT '';
+> ```
 
 ### 3. 配置管理密码
 
@@ -87,11 +94,12 @@ https://<你的 worker 域名>/api/health
   - **指定日期**：某个年月日 + 起止时间；
   - 结束时间早于开始时间按跨午夜处理；不添加时间段表示全天可用。
 - 设置「每个时间段可用次数」（`0` 表示不限）。计数按时间段重置，管理员手动重新开启密码时也会重置当前时段用量。
-- 记录最近 10 条使用记录，包含密码备注名和使用时间（精确到分钟）。
+- 记录最近 10 条使用记录，包含密码备注名、使用时间（精确到分钟）以及成功/失败状态；失败记录还会显示原因（`密码错误`、`密码已停用`、`不在可用时间段`、`超出使用次数`、`短码不存在`）。
 
 行为说明：
 
 - 在非可用时间段输入密码，或超过该时间段可用次数，会自动把该密码设为停用，需管理员在后台手动重新开启。
+- 访问失败同样会写一条记录，但**失败不计入使用次数**；成功和失败共用「最近 10 条」的展示额度。
 - 输入管理员密码（`ADMIN_PASSWORD`）可通过任意短链，不受时间段与次数限制，也不计入使用记录和密码用量。
 - 密码输入失败时不显示任何提示，页面直接关闭。
 
