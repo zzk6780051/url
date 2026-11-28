@@ -341,7 +341,7 @@ test('创建短链：随机短码格式合法且唯一', async () => {
   assert.equal(codes.size, 20);
 });
 
-test('列表：未登录不含 hits，携带正确密码才含 hits', async () => {
+test('列表：未登录不含 url 与 hits，携带正确密码才包含', async () => {
   const env = makeEnv();
   await createLink(env, 'https://example.com/a', 'aaa');
   await createLink(env, 'https://example.com/b', 'bbb');
@@ -353,7 +353,8 @@ test('列表：未登录不含 hits，携带正确密码才含 hits', async () =
   assert.equal(anonData.links.length, 2);
   for (const link of anonData.links) {
     assert.equal('hits' in link, false);
-    assert.ok(link.code && link.url && link.shortUrl && link.createdAt);
+    assert.equal('url' in link, false); // 未登录不返回真实链接
+    assert.ok(link.code && link.shortUrl && link.createdAt);
   }
 
   const authorized = await call(
@@ -364,6 +365,8 @@ test('列表：未登录不含 hits，携带正确密码才含 hits', async () =
   assert.equal(authData.authorized, true);
   for (const link of authData.links) {
     assert.equal(link.hits, 0);
+    assert.equal(typeof link.url, 'string');
+    assert.match(link.url, /^https:\/\/example\.com\//);
   }
 
   const wrongPwd = await call(

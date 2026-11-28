@@ -304,11 +304,14 @@ async function handleListLinks(request, env) {
     links: results.map((r) => {
       const item = {
         code: r.code,
-        url: r.url,
         shortUrl: `${origin}/${r.code}`,
         createdAt: r.created_at
       };
-      if (authorized) item.hits = r.hits;
+      // 未登录不返回目标地址与点击数，避免通过接口直接拿到真实链接
+      if (authorized) {
+        item.url = r.url;
+        item.hits = r.hits;
+      }
       return item;
     })
   });
@@ -1043,6 +1046,11 @@ const HTML = `<!DOCTYPE html>
           ? (l.hits + ' 次点击 · ' + new Date(l.createdAt).toLocaleString('zh-CN'))
           : ('创建于 ' + new Date(l.createdAt).toLocaleString('zh-CN'));
 
+        // 未登录时后端不返回 url，这里就不渲染真实链接
+        var urlLine = l.url
+          ? '<div class="link-url" title="' + escapeHtml(l.url) + '">' + escapeHtml(l.url) + '</div>'
+          : '';
+
         var deleteBtn = '';
         if (adminPassword) {
           deleteBtn = '<button class="icon-btn" data-code="' + escapeHtml(l.code) + '" aria-label="删除">' + TRASH_SVG + '</button>';
@@ -1050,7 +1058,7 @@ const HTML = `<!DOCTYPE html>
         return '<div class="link-item">' +
           '<div class="link-main">' +
             '<a class="link-short" href="' + escapeHtml(l.shortUrl) + '" target="_blank" rel="noopener">' + escapeHtml(l.code) + '</a>' +
-            '<div class="link-url" title="' + escapeHtml(l.url) + '">' + escapeHtml(l.url) + '</div>' +
+            urlLine +
             '<div class="link-meta">' + meta + '</div>' +
           '</div>' +
           deleteBtn +
