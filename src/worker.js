@@ -636,8 +636,10 @@ const HTML = `<!DOCTYPE html>
   <title>短链生成器</title>
   <style>
     * { box-sizing: border-box; }
-    body { font-family: system-ui, sans-serif; max-width: 520px; margin: 80px auto; padding: 0 20px; }
+    [hidden] { display: none !important; }
+    body { font-family: system-ui, sans-serif; max-width: 520px; margin: 80px auto; padding: 0 20px 60px; }
     h1 { font-size: 1.6rem; }
+    .list-heading { font-size: 1.1rem; margin: 32px 0 8px; color: #333; }
     .field { width: 100%; padding: 12px; font-size: 1rem; margin-top: 10px; border: 1px solid #ddd; border-radius: 8px; }
     .btn-primary { width: 100%; padding: 12px; font-size: 1rem; margin-top: 10px; background: #111; color: #fff;
       border: none; border-radius: 8px; cursor: pointer; }
@@ -648,34 +650,31 @@ const HTML = `<!DOCTYPE html>
 
     .menu-btn { position: fixed; top: 16px; left: 16px; width: 40px; height: 40px; padding: 0;
       border: none; border-radius: 8px; background: #fff; display: flex; align-items: center;
-      justify-content: center; cursor: pointer; z-index: 100; box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
+      justify-content: center; cursor: pointer; z-index: 100; box-shadow: 0 1px 4px rgba(0,0,0,0.12); margin: 0; }
     .menu-btn svg { width: 20px; height: 20px; fill: #333; }
 
     .auth-btn { position: fixed; top: 16px; right: 16px; padding: 8px 16px; font-size: 0.9rem;
       border-radius: 8px; background: #111; color: #fff; border: none; cursor: pointer; z-index: 100;
-      box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
+      box-shadow: 0 1px 4px rgba(0,0,0,0.12); width: auto; margin: 0; }
     .auth-btn.logged-in { background: #fff; color: #333; }
 
     .menu-panel { position: fixed; top: 64px; left: 16px; width: min(460px, calc(100vw - 32px));
-      max-height: 70vh; background: #fff; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.18);
-      display: none; flex-direction: column; overflow: hidden; z-index: 99; }
-    .menu-panel.open { display: flex; }
-    .menu-tabs { display: flex; border-bottom: 1px solid #eee; flex-shrink: 0; }
-    .menu-tabs button { flex: 1; padding: 12px 8px; background: #fff; color: #666; border: none;
-      border-bottom: 2px solid transparent; font-size: 0.9rem; cursor: pointer; }
-    .menu-tabs button.active { color: #111; font-weight: 600; border-bottom-color: #111; }
-    .tab-body { overflow-y: auto; }
+      max-height: 70vh; overflow-y: auto; background: #fff; border-radius: 12px;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.18); display: none; z-index: 99; }
+    .menu-panel.open { display: block; }
+    .menu-header { padding: 14px 16px; font-weight: 600; font-size: 0.95rem; border-bottom: 1px solid #eee; }
 
-    .link-item { display: flex; align-items: flex-start; gap: 8px; padding: 12px 16px; border-bottom: 1px solid #f0f0f0; }
+    .link-item { display: flex; align-items: flex-start; gap: 8px; padding: 12px 4px; border-bottom: 1px solid #f0f0f0; }
     .link-main { flex: 1; min-width: 0; }
     .link-short { color: #111; font-weight: 600; font-size: 0.95rem; text-decoration: none; }
     .link-url { font-size: 0.82rem; color: #666; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .link-meta { font-size: 0.75rem; color: #999; margin-top: 4px; }
+
     .icon-btn { width: 30px; height: 30px; padding: 6px; background: none; color: #999; border: none;
       border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .icon-btn:hover { background: #fee; color: #c00; }
     .icon-btn svg { width: 16px; height: 16px; }
-    .loading, .empty { padding: 24px 16px; text-align: center; color: #888; font-size: 0.9rem; }
+    .loading, .empty { padding: 24px 4px; text-align: center; color: #888; font-size: 0.9rem; }
 
     .access-toolbar { padding: 10px 16px; border-bottom: 1px solid #f0f0f0; }
     .btn-small { padding: 8px 12px; font-size: 0.85rem; border-radius: 8px; background: #111; color: #fff;
@@ -685,6 +684,7 @@ const HTML = `<!DOCTYPE html>
     .ap-pwd { font-family: ui-monospace, monospace; font-size: 0.8rem; background: #f4f4f4;
       padding: 2px 6px; border-radius: 4px; color: #444; }
     .ap-row-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    #accessList .link-item { padding-left: 16px; padding-right: 16px; }
 
     .switch { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; }
     .switch input { opacity: 0; width: 0; height: 0; }
@@ -731,7 +731,7 @@ const HTML = `<!DOCTYPE html>
   </style>
 </head>
 <body>
-  <button id="menuBtn" class="menu-btn" aria-label="打开面板">
+  <button id="menuBtn" class="menu-btn" aria-label="访问密码管理" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <circle cx="5" cy="12" r="2"></circle>
       <circle cx="12" cy="12" r="2"></circle>
@@ -742,29 +742,26 @@ const HTML = `<!DOCTYPE html>
   <button id="authBtn" class="auth-btn">登录</button>
 
   <div id="menuPanel" class="menu-panel">
-    <div class="menu-tabs">
-      <button id="tabBtnLinks" class="active" data-tab="links">短链</button>
-      <button id="tabBtnAccess" data-tab="access">访问密码</button>
+    <div class="menu-header">访问密码管理</div>
+    <div class="access-toolbar">
+      <button id="newAccessBtn" class="btn-small">+ 新建访问密码</button>
     </div>
-    <div id="tabLinks" class="tab-body">
-      <div id="linkList"></div>
-    </div>
-    <div id="tabAccess" class="tab-body" style="display:none">
-      <div class="access-toolbar">
-        <button id="newAccessBtn" class="btn-small">+ 新建访问密码</button>
-      </div>
-      <div id="accessList"></div>
-      <div class="log-title">最近使用记录（最多 10 条）</div>
-      <div id="accessLogs"></div>
-    </div>
+    <div id="accessList"></div>
+    <div class="log-title">最近使用记录（最多 10 条）</div>
+    <div id="accessLogs"></div>
   </div>
 
-  <h1>短链生成器</h1>
-  <input id="url" class="field" type="url" placeholder="粘贴长链接 https://..." />
-  <input id="custom" class="field" type="text" placeholder="自定义短码（可选，留空自动生成）" />
-  <button class="btn-primary" onclick="shorten()">生成短链</button>
-  <div id="error"></div>
-  <div id="result"></div>
+  <div id="createSection" hidden>
+    <h1>短链生成器</h1>
+    <input id="url" class="field" type="url" placeholder="粘贴长链接 https://..." />
+    <input id="custom" class="field" type="text" placeholder="自定义短码（可选，留空自动生成）" />
+    <button class="btn-primary" onclick="shorten()">生成短链</button>
+    <div id="error"></div>
+    <div id="result"></div>
+  </div>
+
+  <h2 class="list-heading">全部短链</h2>
+  <div id="linkList"></div>
 
   <div id="loginModal" class="modal-overlay">
     <div class="modal">
@@ -835,8 +832,8 @@ const HTML = `<!DOCTYPE html>
     var menuBtn = document.getElementById('menuBtn');
     var menuPanel = document.getElementById('menuPanel');
     var linkList = document.getElementById('linkList');
+    var createSection = document.getElementById('createSection');
     var panelOpen = false;
-    var activeTab = 'links';
 
     var apState = { passwords: [], logs: [], editingId: null, windows: [] };
 
@@ -855,15 +852,10 @@ const HTML = `<!DOCTYPE html>
     var pendingDeleteCode = null;
 
     function handleJson(res) {
-      // 后端一旦抛异常，Cloudflare 会直接回 HTML 错误页；先检查 content-type，
-      // 避免前端只看到 "Unexpected token '<'" 而不知道服务端到底返回了什么。
-      var contentType = res.headers.get('content-type') || '';
-      if (contentType.indexOf('application/json') < 0) {
-        return res.text().then(function (text) {
-          throw new Error(
-            '服务端返回了非 JSON 响应（HTTP ' + res.status + '）' +
-            (text ? '：' + text.slice(0, 120) : '')
-          );
+      var ct = res.headers.get('content-type') || '';
+      if (ct.indexOf('application/json') < 0) {
+        return res.text().then(function (t) {
+          throw new Error('服务端返回了非 JSON 响应（HTTP ' + res.status + '）' + (t ? '：' + t.slice(0, 120) : ''));
         });
       }
       return res.json().then(function (data) {
@@ -882,16 +874,23 @@ const HTML = `<!DOCTYPE html>
       if (adminPassword) {
         authBtn.textContent = '退出';
         authBtn.classList.add('logged-in');
+        menuBtn.hidden = false;
+        createSection.hidden = false;
       } else {
         authBtn.textContent = '登录';
         authBtn.classList.remove('logged-in');
+        menuBtn.hidden = true;
+        createSection.hidden = true;
+        closePanel();
       }
-      if (panelOpen) setTab(activeTab);
+      loadLinks();
     }
 
     authBtn.addEventListener('click', function () {
       if (adminPassword) {
-        logout();
+        adminPassword = '';
+        clearPassword();
+        updateAuthUI();
       } else {
         openLoginModal();
       }
@@ -972,7 +971,7 @@ const HTML = `<!DOCTYPE html>
     function openPanel() {
       panelOpen = true;
       menuPanel.classList.add('open');
-      setTab(activeTab);
+      loadAccess();
     }
 
     function closePanel() {
@@ -980,19 +979,7 @@ const HTML = `<!DOCTYPE html>
       menuPanel.classList.remove('open');
     }
 
-    function setTab(tab) {
-      activeTab = tab;
-      document.getElementById('tabBtnLinks').classList.toggle('active', tab === 'links');
-      document.getElementById('tabBtnAccess').classList.toggle('active', tab === 'access');
-      document.getElementById('tabLinks').style.display = tab === 'links' ? 'block' : 'none';
-      document.getElementById('tabAccess').style.display = tab === 'access' ? 'block' : 'none';
-      if (tab === 'links') loadLinks(); else loadAccess();
-    }
-
-    document.getElementById('tabBtnLinks').addEventListener('click', function () { setTab('links'); });
-    document.getElementById('tabBtnAccess').addEventListener('click', function () { setTab('access'); });
-
-    /* ---------------- 短链列表 ---------------- */
+    /* ---------------- 短链列表（首页，始终显示） ---------------- */
 
     function loadLinks() {
       linkList.innerHTML = '<div class="loading">加载中…</div>';
@@ -1100,7 +1087,7 @@ const HTML = `<!DOCTYPE html>
         });
     }
 
-    /* ---------------- 访问密码 ---------------- */
+    /* ---------------- 访问密码管理（仅登录后可打开面板） ---------------- */
 
     function formatMinute(ms) {
       var d = new Date(ms);
@@ -1418,6 +1405,7 @@ const HTML = `<!DOCTYPE html>
         <div>短链接：<a href="\${data.shortUrl}" target="_blank" rel="noopener">\${data.shortUrl}</a></div>
         <div class="hint">原始链接：\${data.url}</div>
       \`;
+      loadLinks();
     }
 
     updateAuthUI();
