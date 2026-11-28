@@ -1,6 +1,6 @@
 # url 短链服务
 
-基于 Cloudflare Workers + D1 的短链服务。支持自定义短码、点击计数、管理员登录、列表查看与删除。
+基于 Cloudflare Workers + D1 的短链服务。支持自定义短码、点击计数、管理员登录、列表查看与删除，以及按密码控制短链访问（可备注、限时、限次数、自动停用）。
 
 ## 文件说明
 
@@ -20,7 +20,14 @@ Cloudflare 控制台 → **Storage & Databases → D1 → Create Database**，�
 
 ### 2. 初始化表结构
 
-进入该 D1 数据库的 **Console**，粘贴并执行 `schema.sql` 的内容。
+进入该 D1 数据库的 **Console**，粘贴并执行 `schema.sql` 的内容（包含 `links`、`access_passwords`、`access_logs` 三张表）。
+
+> 如果之前已经执行过没有 `used_count`/`period_start` 字段的旧版 `access_passwords` 建表语句，再补执行：
+>
+> ```sql
+> ALTER TABLE access_passwords ADD COLUMN used_count INTEGER NOT NULL DEFAULT 0;
+> ALTER TABLE access_passwords ADD COLUMN period_start INTEGER NOT NULL DEFAULT 0;
+> ```
 
 ### 3. 配置管理密码
 
@@ -39,6 +46,8 @@ Worker 名字必须与 `wrangler.jsonc` 里的 `name`（`url`）一致，否则�
 ### 5. 触发部署
 
 向 `main` 推送任意提交，Cloudflare 自动部署。部署后在浏览器打开 Worker 的 `*.workers.dev` 域名即可使用。
+
+> 部署后请先登录后台，在「访问密码」标签里新建至少一个访问密码。否则所有短链都会要求密码，而普通访客没有任何可用密码（管理员密码可以绕过，但只适合自己访问）。
 
 ## 排查「服务端未配置管理密码」
 
@@ -65,6 +74,27 @@ https://<你的 worker 域名>/api/health
 - `"db": "error"` —— D1 绑定有问题：确认 `wrangler.jsonc` 的 `d1_databases` 绑定名是 `DB`、`database_name` 是 `url`，且该 D1 已执行过 `schema.sql`。
 - `"envKeys"` 里能看到绑定名（如 `DB`、`ADMIN_PASSWORD`），但不含任何值，可以安全分享。
 
+## 访问密码
+
+访问任意短链（`GET /:code`）都会先显示密码页，输入正确才跳转；网站首页与管理面板不受影响。
+
+后台「访问密码」标签支持：
+
+- 添加多个访问密码，每个可单独备注、单独开关、单独编辑/删除；
+- 为每个密码设置若干可用时间段，支持三种类型：
+  - **每天**：每天固定的起止时间（如 09:00–18:00）；
+  - **每周**：指定星期几 + 起止时间；
+  - **指定日期**：某个年月日 + 起止时间；
+  - 结束时间早于开始时间按跨午夜处理；不添加时间段表示全天可用。
+- 设置「每个时间段可用次数」（`0` 表示不限）。计数按时间段重置，管理员手动重新开启密码时也会重置当前时段用量。
+- 记录最近 10 条使用记录，包含密码备注名和使用时间（精确到分钟）。
+
+行为说明：
+
+- 在非可用时间段输入密码，或超过该时间段可用次数，会自动把该密码设为停用，需管理员在后台手动重新开启。
+- 输入管理员密码（`ADMIN_PASSWORD`）可通过任意短链，不受时间段与次数限制，也不计入使用记录和密码用量。
+- 密码输入失败时不显示任何提示，页面直接关闭。
+
 ## 权限模型
 
 | 操作 | 未登录 | 已登录 |
@@ -73,6 +103,8 @@ https://<你的 worker 域名>/api/health
 | 查看点击次数 | ❌ | ✅ |
 | 创建短链 | ❌ | ✅ |
 | 删除短链 | ❌ | ✅ |
+| 访问密码管理（增删改、开关、查看记录） | ❌ | ✅ |
+| 通过访问密码打开短链 | 需已创建且启用的访问密码 | 管理员密码可直接通过 |
 
 登录态保存在 `sessionStorage`，关闭标签页即失效。
 
@@ -85,7 +117,12 @@ https://<你的 worker 域名>/api/health
 | `GET` | `/api/links` | 列表；请求头带 `X-Admin-Password` 时返回 `hits` |
 | `GET` | `/api/health` | 诊断：返回 `passwordConfigured`、`db`、`envKeys`（只含绑定名，不含任何值） |
 | `DELETE` | `/api/links/:code` | 删除短链，body: `{ password }` |
-| `GET` | `/:code` | 302 重定向到原始 URL |
+| `POST` | `/api/unlock` | 短链解锁，body: `{ code, password }`；成功返回 `{ url }`，失败 403 |
+| `GET` | `/api/access-passwords` | 访问密码列表 + 最近 10 条使用记录，需 `X-Admin-Password` |
+| `POST` | `/api/access-passwords` | 新建访问密码，body: `{ password, note?, maxUses?, enabled?, windows? }` |
+| `PUT` | `/api/access-passwords/:id` | 修改访问密码（含单独开关 `enabled`），需 `X-Admin-Password` |
+| `DELETE` | `/api/access-passwords/:id` | 删除访问密码，需 `X-Admin-Password` |
+| `GET` | `/:code` | 返回访问密码页；解锁成功后跳转由前端调用 `/api/unlock` 完成 |
 
 ## 测试
 
@@ -93,4 +130,4 @@ https://<你的 worker 域名>/api/health
 npm test
 ```
 
-测试不需要网络和 Cloudflare 账号，覆盖登录、创建（随机/自定义/重复）、列表权限隔离、跳转计数、删除、未配置密码、健康检查等场景。
+测试不需要网络和 Cloudflare 账号，覆盖登录、创建（随机/自定义/重复）、列表权限隔离、跳转计数、删除、未配置密码、健康检查，以及访问密码的创建/开关/删除、解锁、时间段校验、次数上限（含日志裁剪不影响计数）、自动停用与重新开启等场景。
