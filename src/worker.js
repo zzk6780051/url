@@ -855,6 +855,17 @@ const HTML = `<!DOCTYPE html>
     var pendingDeleteCode = null;
 
     function handleJson(res) {
+      // 后端一旦抛异常，Cloudflare 会直接回 HTML 错误页；先检查 content-type，
+      // 避免前端只看到 "Unexpected token '<'" 而不知道服务端到底返回了什么。
+      var contentType = res.headers.get('content-type') || '';
+      if (contentType.indexOf('application/json') < 0) {
+        return res.text().then(function (text) {
+          throw new Error(
+            '服务端返回了非 JSON 响应（HTTP ' + res.status + '）' +
+            (text ? '：' + text.slice(0, 120) : '')
+          );
+        });
+      }
       return res.json().then(function (data) {
         if (res.status === 401) {
           adminPassword = '';
