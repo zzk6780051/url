@@ -124,7 +124,7 @@ https://<你的 worker 域名>/api/health
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | `POST` | `/api/login` | 校验密码，body: `{ password }` |
-| `POST` | `/api/shorten` | 创建短链，body: `{ url, customCode?, password }`；`url` 可省略协议（自动补 `https://`），粘贴带进的零宽字符会被清理 |
+| `POST` | `/api/shorten` | 创建短链，body: `{ url, customCode?, password }` |
 | `GET` | `/api/links` | 列表；请求头带 `X-Admin-Password` 时返回 `hits` |
 | `GET` | `/api/health` | 诊断：返回 `passwordConfigured`、`db`、`envKeys`（只含绑定名，不含任何值） |
 | `DELETE` | `/api/links/:code` | 删除短链，body: `{ password }` |

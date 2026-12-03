@@ -23,22 +23,6 @@ function isValidUrl(str) {
   }
 }
 
-// 清理粘贴进来的链接：去掉零宽字符/不换行空格等不可见字符，
-// 允许省略协议（example.com/x 自动补 https://）。
-function normalizeUrl(value) {
-  let s = value == null ? '' : String(value);
-  s = s.replace(/[\u200B-\u200D\u2060\uFEFF\u00A0]/g, '').trim();
-  if (!s) return '';
-  if (s.startsWith('//')) return 'https:' + s;
-  if (!/^[A-Za-z][A-Za-z0-9+.-]*:/.test(s)) {
-    const looksLikeHost =
-      /^(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::\d+)?(?:[/?#]|$)/.test(s) ||
-      /^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:[/?#]|$)/.test(s);
-    if (looksLikeHost) return 'https://' + s;
-  }
-  return s;
-}
-
 function json(data, status = 200) {
   return Response.json(data, { status });
 }
@@ -278,16 +262,9 @@ async function handleShorten(request, env) {
     return json({ error: '未登录或登录已失效' }, 401);
   }
 
-  const { url: rawUrl, customCode } = body || {};
-  const url = normalizeUrl(rawUrl);
+  const { url, customCode } = body || {};
   if (!url || !isValidUrl(url)) {
-    return json(
-      {
-        error: '请提供有效的 http/https URL',
-        received: typeof rawUrl === 'string' ? JSON.stringify(rawUrl).slice(0, 200) : ''
-      },
-      400
-    );
+    return json({ error: '请提供有效的 http/https URL' }, 400);
   }
 
   if (customCode) {
@@ -805,7 +782,7 @@ const HTML = `<!DOCTYPE html>
 
   <div id="createSection" hidden>
     <h1>短链生成器</h1>
-    <input id="url" class="field" type="text" placeholder="粘贴长链接，可省略 https://" />
+    <input id="url" class="field" type="url" placeholder="粘贴长链接 https://..." />
     <input id="custom" class="field" type="text" placeholder="自定义短码（可选，留空自动生成）" />
     <button class="btn-primary" onclick="shorten()">生成短链</button>
     <div id="error"></div>
@@ -1434,21 +1411,8 @@ const HTML = `<!DOCTYPE html>
 
     /* ---------------- 生成短链 ---------------- */
 
-    function normalizeInputUrl(raw) {
-      var s = String(raw || '').replace(/[\\u200b\\u200c\\u200d\\u2060\\ufeff\\u00a0]/g, '').trim();
-      if (!s) return '';
-      if (s.indexOf('//') === 0) return 'https:' + s;
-      if (!/^[A-Za-z][A-Za-z0-9+.-]*:/.test(s)) {
-        if (/^(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::\d+)?(?:[/?#]|$)/.test(s) ||
-            /^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:[/?#]|$)/.test(s)) {
-          return 'https://' + s;
-        }
-      }
-      return s;
-    }
-
     async function shorten() {
-      const url = normalizeInputUrl(document.getElementById('url').value);
+      const url = document.getElementById('url').value.trim();
       const customCode = document.getElementById('custom').value.trim();
       const errorEl = document.getElementById('error');
       const resultEl = document.getElementById('result');
@@ -1472,7 +1436,7 @@ const HTML = `<!DOCTYPE html>
 
       const data = await res.json();
       if (!res.ok) {
-        errorEl.textContent = (data.error || '生成失败') + (data.received ? '（服务器收到的内容：' + data.received + '）' : '');
+        errorEl.textContent = data.error || '生成失败';
         return;
       }
 

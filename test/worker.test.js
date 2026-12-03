@@ -316,27 +316,6 @@ test('创建短链：未授权 401，非法 URL 400，自定义短码重复 409'
   assert.equal(dup.status, 409);
 });
 
-test('创建短链：省略协议自动补 https://，粘贴的不可见字符会被清理', async () => {
-  const env = makeEnv();
-
-  const noScheme = await createLink(env, 'email.china-zzk.com/attachments/aa680598acf5949d56babdf7cec4131b.exe');
-  assert.equal(noScheme.status, 201);
-  assert.equal(
-    (await noScheme.json()).url,
-    'https://email.china-zzk.com/attachments/aa680598acf5949d56babdf7cec4131b.exe'
-  );
-
-  const withInvisible = await createLink(env, '\u200bhttps://example.com/a\u00a0.exe\u200d');
-  assert.equal(withInvisible.status, 201);
-  assert.equal((await withInvisible.json()).url, 'https://example.com/a.exe');
-
-  const bad = await createLink(env, 'not-a-url');
-  assert.equal(bad.status, 400);
-  const badBody = await bad.json();
-  assert.equal(badBody.error, '请提供有效的 http/https URL');
-  assert.equal(badBody.received, '"not-a-url"');
-});
-
 test('自定义短码：长度 1 可用，超过 32 位被拒', async () => {
   const env = makeEnv();
 
